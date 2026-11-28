@@ -168,11 +168,14 @@ predictor, attained only when the density is causally factorable.
 `⟨exp(⟨log f⟩_axis)⟩_others / ⟨f⟩`: causal in one axis, two-sided in the rest.
 Always `>= floor_noncausal` (Jensen).
 
-### `floor_orthant(S, window=6, axes=(0, 1)) -> float`
+### `floor_orthant(S, window=6) -> float`
 
-The finite-window causal optimum over the closed negative quadrant, by normal
-equations. An upper bound on the infinite-window orthant floor, decreasing with
-`window`. 2-D only.
+The finite-window causal optimum over the closed negative orthant, by normal
+equations: an offset is in the past when its first nonzero coordinate is negative
+(lexicographic order). An upper bound on the infinite-window orthant floor,
+decreasing with `window`. Any `d`: `window` is one entry per axis, or one int for
+the same width everywhere. Costs `O(m^3)` in the number of offsets, which grows like
+`w^d`, so the window is capped at 1200 offsets.
 
 ### `ladder(S, axis=0, window=6) -> dict`
 

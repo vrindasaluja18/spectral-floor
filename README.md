@@ -231,7 +231,7 @@ spectral_floor/
 experiments/
   run_floor_experiment.py   the Week-1/Week-2 go/no-go: floor vs achieved error
   run_torus_experiment.py   what the torus sees that the circle cannot (numpy only)
-tests/       116 tests, all passing, checked against oracles
+tests/       123 tests, all passing, checked against oracles
 docs/        the maths, the explainer, the reading list, the strategy
   figures/spectral-floor.png   the one-image thesis (regenerate: scripts/make_figure.py)
 scripts/     diagnostics + the figure generator
@@ -299,6 +299,9 @@ architecture and the invariants at each boundary.
       `exp(<log S>)` formula stays a valid lower bound; the causal (orthant) floor sits
       **2.4x** above it on a field with two counter-propagating components, and the
       `mean|dframe|` scalar hides the hardest spatial line by **61x**. See `docs/TORUS.md`.
+- [x] **The orthant in 3-D:** the same construction at `d = 3` (`window` per axis). A
+      causal 3-D recursion has no gap; three competing directions give at least **1.80x**
+      at the affordable window (still descending). See `docs/TORUS.md` §4.
 - [ ] **Week 2:** train a small world model at two strides. Measure the gap. **Go/no-go.**
 - [ ] **Week 3+:** 3 environments, paired tests, interval estimates, write-up
 
