@@ -92,7 +92,7 @@ there are nested classes, with three floors:
 |---|---|---|
 | noncausal | `exp(<log f>) / <f>` | a non-causal (two-sided) predictor: a lower bound on everything |
 | half-space | `< exp(<log f>_axis) >_others / <f>` | a filter causal in one axis, two-sided in the rest |
-| orthant | finite-window causal optimum (normal equations) | the honest causal past: causal in every axis |
+| orthant | finite-window causal optimum (normal equations), any `d` | the honest causal past: causal in every axis, lexicographic order |
 
 The inequalities
 
@@ -153,6 +153,32 @@ A quarter of the window change buys 1% of the value, then nothing. The gap is a
 property of the field, not of the window. `test_orthant_plateau_is_a_real_gap_not_truncation`
 asserts this.
 
+**The same ladder in 3-D** (32x32x32 grid, window `(5, 5, 5)`, 215 offsets):
+
+```
+field                      noncausal  halfspace   orthant   ratio
+causal 3-D, recursion (1,1,1)  0.17777    0.17777   0.17727   1.00x
+three directions in 3-D        0.32887    0.33505   0.60217   1.83x
+```
+
+The causal 3-D recursion has no gap, as it must: the offset `(1,1,1)` is inside the
+lexicographic orthant. The three-direction field has a gap, and it is *larger* than
+the 2-D case at the same nominal window, because a 3-D predictor must cover more
+directions before it can reach the bound.
+
+Unlike the 2-D field, the 3-D value has not plateaued at the affordable window
+(the offset cap is 1200):
+
+```
+window   2       4       6       8       9
+orthant  0.66250 0.60892 0.59787 0.59423 0.59334
+ratio    2.01x   1.85x   1.82x   1.81x   1.80x
+```
+
+So 1.80x is a **floor on the ratio**, not a converged value. Two costs are real
+here: the offsets grow as `w^d`, so the cap bites at `w = 9` in 3-D, and the
+normal equations are `O(m^3)`.
+
 **Stride.** The same field, time axis decimated:
 
 ```
@@ -211,8 +237,15 @@ past. Do not read it as the infinite-window value.
   with `szego` to machine precision (asserted in `test_1d_torus_agrees_with_the_circle`).
 
 **Not done, and stated rather than hidden.**
-- `floor_orthant` is 2-D only. The 3-D quadrant is the natural next step and is
-  more expensive (the number of offsets grows as `(p+1)^3`).
+- `floor_orthant` is general in `d`, but the window is capped at 1200 offsets
+  because the normal equations are `O(m^3)` and `m` grows like `w^d`. In 3-D that
+  caps `w` at 9, and the 3-D ratio is still descending there (1.80x at `w = 9`
+  against 2.01x at `w = 2`), so the 3-D gap is quoted as a lower bound on the ratio.
+- A finite causal window is a poor bound for a *translating* pattern: on the
+  simulated 3-D video the orthant sits at 0.9906 at window `(8, 8, 3)` against a
+  bound of 0.5534, because the predictor needs a temporal memory comparable to the
+  time the blob takes to cross. That is a limitation of the finite-window method,
+  not evidence that the field is unpredictable.
 - `from_field` is a single rectangular-window periodogram: no segmentation, no
   bootstrap interval on the torus. The circle's honest interval came from
   resampling segments; the torus needs the same and does not have it yet.
@@ -235,10 +268,15 @@ from spectral_floor.torus import (
 
 S = TorusSpectrum.from_field(frames)      # frames[t, y, x]; [0, 1)^3, both +k and -k
 
-ladder(S)                                 # {"noncausal": ..., "halfspace": ...}
+ladder(S, window=(5, 5, 5))               # {"noncausal", "halfspace", "orthant"}
 alias_axis(S, 4, axis=0)                  # decimate time only; space keeps direction
 floor_halfspace(S, axis=0)                # causal in time
+floor_orthant(S, window=(4, 4, 2))        # causal in time, y and x; loose, see §5
 ```
+
+`window` is one entry per axis, or one int for the same width everywhere. The 2-D
+quadrant and the 3-D octant are the same construction: an offset is in the past
+when its first nonzero coordinate is negative.
 
 Design decisions, matching the circle's "parse, don't validate" rule:
 - the type carries its per-axis grids, so a bare array cannot be folded by mistake;

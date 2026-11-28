@@ -54,6 +54,9 @@ from .spectrum import Spectrum, TWO_SIDED, UNIT_MEAN
 
 _NORMALISATION = ("unit-mean", "raw")
 
+# Guard for the orthant normal equations: R is m x m and the solve is O(m^3).
+_MAX_ORTHANT_OFFSETS = 1200
+
 
 def _neg_index(n: int) -> np.ndarray:
     """Index map for ``k -> (-k) mod n`` on an FFT-ordered ``[0, 1)`` grid.
@@ -437,58 +440,83 @@ def floor_halfspace(S: TorusSpectrum, axis: int = 0) -> float:
     return float(np.exp(part).mean() / S.values.mean())
 
 
+def _orthant_offsets(window: tuple[int, ...]) -> np.ndarray:
+    """Offsets of the truncated lexicographic past, the closed negative orthant.
+
+    The causal past of ``x(0)`` in lexicographic order is the set of offsets that
+    are negative in their first nonzero coordinate.  Truncated to the box
+    ``prod_j [-w_j, 0]`` this reproduces the 2-D quadrant exactly and generalises
+    to any dimension without a special case.
+    """
+    axes = [np.arange(-w, 1) for w in window]
+    grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, len(window))
+    nonzero = grid != 0
+    first = np.argmax(nonzero, axis=1)
+    rows = np.arange(grid.shape[0])
+    return grid[nonzero.any(axis=1) & (grid[rows, first] < 0)]
+
+
 def floor_orthant(
     S: TorusSpectrum,
-    window: int | tuple[int, int] = 6,
+    window: int | tuple[int, ...] = 6,
 ) -> float:
-    """Finite-window optimum over the causal quadrant: the honest causal floor.
+    """Finite-window optimum over the causal orthant: the honest causal floor.
 
-    The true causal past on a torus is a quadrant (the closed negative orthant),
-    not a half-space.  No closed form exists; this solves the normal equations
-    exactly over the quadrant truncated to ``window``, so the returned value is
-    the *best linear predictor restricted to that window*: an upper bound on the
-    infinite-window orthant floor, decreasing monotonically as the window grows.
+    The causal past on a torus is not a half-space, it is an orthant: an offset is
+    in the past when its first nonzero coordinate is negative (lexicographic
+    order).  No closed form exists, so this solves the normal equations exactly
+    over the orthant truncated to ``window``.  The result is the best linear
+    predictor restricted to that window, so it is an *upper bound* on the
+    infinite-window orthant floor, decreasing as the window grows.
 
-    Cost is ``O(m^3)`` in the number of offsets ``m = (p+1)(q+1) - 1``, so keep
-    the window small (the default 6 gives ``m = 48``).  Requires a 2-D torus: the
-    quadrant is a 2-D object, and the 3-D quadrant is more expensive, not harder.
+    ``window`` is one entry per axis, or one int for the same width everywhere.
+    The 2-D quadrant and the 3-D octant are the same construction at ``d = 2`` and
+    ``d = 3``.
+
+    Cost is ``O(m^3)`` in the number of offsets, which for a uniform window ``w``
+    in ``d`` dimensions grows like ``w^d``: ``m = 48`` at the 2-D default, ``215``
+    at ``(5, 5, 5)``.  Keep the window small; the cap below is a guard, not a
+    target.
     """
     if not isinstance(S, TorusSpectrum):
         raise TypeError(f"floor_orthant expects a TorusSpectrum, got {type(S).__name__}")
-    if S.ndim != 2:
-        raise ValueError(f"floor_orthant is implemented for 2-D tori, got {S.ndim}-D")
     if np.isscalar(window):
-        p = q = int(window)
+        win = (int(window),) * S.ndim
     else:
-        p, q = (int(w) for w in window)
-    if p < 1 or q < 1:
-        raise ValueError("window must be >= 1 in both axes")
-
-    gamma = S.covariance()
-    n0, n1 = gamma.shape
-    if p >= n0 or q >= n1:
+        win = tuple(int(w) for w in window)
+    if len(win) != S.ndim:
         raise ValueError(
-            f"window ({p}, {q}) must be smaller than the grid ({n0}, {n1})"
+            f"window needs one entry per axis: {S.ndim}-D torus, got {len(win)}"
+        )
+    if any(w < 1 for w in win):
+        raise ValueError("window must be >= 1 in every axis")
+    grid = S.shape
+    if any(w >= n for w, n in zip(win, grid)):
+        raise ValueError(f"window {win} must be smaller than the grid {grid}")
+
+    offs = _orthant_offsets(win)
+    m = int(offs.shape[0])
+    if m > _MAX_ORTHANT_OFFSETS:
+        raise ValueError(
+            f"window {win} gives {m} offsets and the normal equations are O(m^3); "
+            f"the cap is {_MAX_ORTHANT_OFFSETS}.  Use a smaller window."
         )
 
-    past = np.array(
-        [(i, j) for i in range(-p, 0) for j in range(-q, 0)]
-        + [(i, 0) for i in range(-p, 0)]
-        + [(0, j) for j in range(-q, 0)]
-    )
-    di = (past[:, None, 0] - past[None, :, 0]) % n0
-    dj = (past[:, None, 1] - past[None, :, 1]) % n1
-    R = gamma[di, dj]
-    r = gamma[past[:, 0] % n0, past[:, 1] % n1]
+    gamma = S.covariance()
+    shape = np.array(grid)
+    diff = (offs[:, None, :] - offs[None, :, :]) % shape
+    R = gamma[tuple(diff.reshape(-1, S.ndim).T)].reshape(m, m)
+    r = gamma[tuple((offs % shape).T)]
     try:
         c = np.linalg.solve(R, r)
     except np.linalg.LinAlgError as exc:  # pragma: no cover - defensive
         raise ValueError(f"the window's normal equations are singular: {exc}") from exc
-    error = float(gamma[0, 0] - r @ c)
-    return error / float(gamma[0, 0])
+    zero = (0,) * S.ndim
+    error = float(gamma[zero] - r @ c)
+    return error / float(gamma[zero])
 
 
-def ladder(S: TorusSpectrum, axis: int = 0, window: int | tuple[int, int] = 6) -> dict:
+def ladder(S: TorusSpectrum, axis: int = 0, window: int | tuple[int, ...] = 6) -> dict:
     """The three floors side by side: ``noncausal <= halfspace <= orthant``.
 
     A convenience for the diagnostic: the gaps are the measurement.  ``0`` gap
@@ -499,6 +527,6 @@ def ladder(S: TorusSpectrum, axis: int = 0, window: int | tuple[int, int] = 6) -
     non = floor_noncausal(S)
     half = floor_halfspace(S, axis=axis)
     out = {"noncausal": non, "halfspace": half}
-    if S.ndim == 2:
+    if S.ndim >= 2:
         out["orthant"] = floor_orthant(S, window=window)
     return out

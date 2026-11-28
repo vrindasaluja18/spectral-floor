@@ -43,6 +43,10 @@ N = 64
 TH = np.arange(N) / N
 T0, T1 = np.meshgrid(TH, TH, indexing="ij")
 
+N3 = 32
+TH3 = np.arange(N3) / N3
+G0, G1, G2 = np.meshgrid(TH3, TH3, TH3, indexing="ij")
+
 
 def E(a):
     return np.exp(2j * np.pi * a)
@@ -59,6 +63,25 @@ def two_direction(a=0.9):
 
 def quarter_plane_ar(a=0.9):
     return 1 / np.abs(1 - a * E(-T0)) ** 2
+
+
+def density3(f):
+    f = np.asarray(f, dtype=float)
+    return TorusSpectrum.from_psd(
+        f / f.mean(), (TH3, TH3, TH3), estimator="analytic", exact=True
+    )
+
+
+def causal_3d(a=0.9):
+    return 1 / np.abs(1 - a * E(-(G0 + G1 + G2))) ** 2
+
+
+def three_direction_3d(a=0.9):
+    return (
+        1 / np.abs(1 - a * E(-(G0 + G1))) ** 2
+        + 1 / np.abs(1 - a * E(-(G0 - G1))) ** 2
+        + 1 / np.abs(1 - a * E(-(G0 + G2))) ** 2
+    )
 
 
 def moving_packet(nt=512, nx=128, velocity=0.2, noise=1.0, seed=0):
@@ -125,6 +148,30 @@ def table_convergence(a=0.9):
     }
 
 
+def table_ladder_3d(a=0.9):
+    rows = []
+    for name, f in [("causal 3-D (1,1,1)", causal_3d(a)),
+                    ("3 directions in 3-D", three_direction_3d(a))]:
+        S = density3(f)
+        L = ladder(S, window=5)
+        rows.append({"field": name, **{k: round(v, 5) for k, v in L.items()},
+                     "orthant/noncausal": round(L["orthant"] / L["noncausal"], 3)})
+    return rows
+
+
+def table_ladder_3d_window(a=0.9):
+    S = density3(three_direction_3d(a))
+    bound = floor_noncausal(S)
+    return {
+        "bound": round(bound, 5),
+        "windows": [
+            {"window": w, "orthant": round(floor_orthant(S, window=w), 5),
+             "ratio": round(floor_orthant(S, window=w) / bound, 3)}
+            for w in (2, 4, 6, 8, 9)
+        ],
+    }
+
+
 def table_hiding():
     """Alternating slow/white columns: the scalar cannot see the hard line."""
     slow = 1 / np.abs(1 - 0.99 * E(-T0)) ** 2
@@ -160,7 +207,11 @@ def table_field():
         "axis_even_time": v.axis_even(0),
         "noncausal": round(floor_noncausal(v), 5),
         "halfspace_time": round(floor_halfspace(v, axis=0), 5),
-        "orthant": "d=2 only (not implemented in 3-D)",
+        "orthant_w442": round(floor_orthant(v, window=(4, 4, 2)), 5),
+        "orthant_w883": round(floor_orthant(v, window=(8, 8, 3)), 5),
+        "orthant_w883_over_bound": round(
+            floor_orthant(v, window=(8, 8, 3)) / floor_noncausal(v), 3
+        ),
     }
     return out
 
@@ -174,6 +225,8 @@ def main() -> None:
         "ladder": table_ladder(),
         "stride": table_stride(),
         "convergence": table_convergence(),
+        "ladder_3d": table_ladder_3d(),
+        "ladder_3d_window": table_ladder_3d_window(),
         "hiding": table_hiding(),
         "field": table_field(),
     }
@@ -196,6 +249,17 @@ def main() -> None:
         print(f"   window {row['window']:2d}   orthant {row['orthant']:.5f}   "
               f"{row['ratio']:.2f}x  the bound")
 
+    print("\n1b. LADDER in 3-D (window (5,5,5), m = 215 offsets)")
+    print(f"   {'field':28s} {'noncausal':>10s} {'halfspace':>10s} {'orthant':>9s} {'ratio':>6s}")
+    for r in res["ladder_3d"]:
+        print(f"   {r['field']:28s} {r['noncausal']:10.5f} {r['halfspace']:10.5f} "
+              f"{r['orthant']:9.5f} {r['orthant/noncausal']:6.2f}x")
+    c3 = res["ladder_3d_window"]
+    print(f"   window sweep on the 3-direction field (bound = {c3['bound']}), still descending:")
+    for row in c3["windows"]:
+        print(f"     window {row['window']}   orthant {row['orthant']:.5f}   "
+              f"{row['ratio']:.2f}x the bound")
+
     h = res["hiding"]
     print("\n3. HIDING  alternating slow / white columns")
     print(f"   per-line floor range  [{h['line_min']}, {h['line_max']}]")
@@ -211,6 +275,9 @@ def main() -> None:
     print(f"     per-line floor range "
           f"[{f['spacetime_2d_line_min']}, {f['spacetime_2d_line_max']}]")
     print(f"   3-D video: {f['video_3d']}")
+    print("     the video orthant is a *loose* bound: a translating blob needs a")
+    print("     temporal window comparable to its crossing time, so a small window")
+    print("     sees almost none of the motion.  Not evidence of unpredictability.")
 
     if args.out:
         with open(args.out, "w") as fh:
