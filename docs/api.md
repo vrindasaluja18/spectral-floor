@@ -140,6 +140,47 @@ segments 200 times, which made a scan to `max_stride` take minutes rather than t
 
 ---
 
+## The torus: a field, not a scalar series
+
+`spectral_floor.torus` generalises every object above to `T^d`. The 1-D API is
+unchanged; `floor_noncausal` is the same `exp(⟨log f⟩)/⟨f⟩` and reduces to `szego`
+on a 1-D grid.
+
+### `TorusSpectrum.from_field(x) -> TorusSpectrum`
+
+Full periodogram of `x[n0, n1, ...]` on `[0, 1)^d` in FFT order
+(`theta_j = k_j / n_j`), a single rectangular-window estimate. Every bin, `+k`
+and `-k`: the sign is the direction of motion, so the object refuses `one_sided()`.
+
+### `alias_axis(S, s, axis=0) -> TorusSpectrum`
+
+Decimate one axis: the toral endomorphism `(z, w) -> (z^s, w)`. Periodic
+interpolation on that factor only, mean power preserved. The other axes keep their
+sign, so direction survives the fold.
+
+### `floor_noncausal(S) -> float`
+
+`exp(⟨log f⟩)/⟨f⟩` over the whole torus. A valid lower bound on any linear
+predictor, attained only when the density is causally factorable.
+
+### `floor_halfspace(S, axis=0) -> float`
+
+`⟨exp(⟨log f⟩_axis)⟩_others / ⟨f⟩`: causal in one axis, two-sided in the rest.
+Always `>= floor_noncausal` (Jensen).
+
+### `floor_orthant(S, window=6, axes=(0, 1)) -> float`
+
+The finite-window causal optimum over the closed negative quadrant, by normal
+equations. An upper bound on the infinite-window orthant floor, decreasing with
+`window`. 2-D only.
+
+### `ladder(S, axis=0, window=6) -> dict`
+
+`{"noncausal": ..., "halfspace": ..., "orthant": ...}`. The gaps are the
+measurement. See `docs/TORUS.md` for why the ladder exists and what the numbers mean.
+
+---
+
 ## Estimation primitives
 
 ### `welch_psd(x, nperseg=256, noverlap=None, window="hann", detrend=True, return_n_segments=False, return_segments=False)`
