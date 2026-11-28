@@ -33,6 +33,14 @@ from .floor import (
     design_law,
     optimal_stride,
 )
+from .torus import (
+    TorusSpectrum,
+    alias_axis,
+    floor_noncausal,
+    floor_halfspace,
+    floor_orthant,
+    ladder,
+)
 
 __all__ = [
     # types
@@ -57,5 +65,12 @@ __all__ = [
     # the decision layer
     "design_law",
     "optimal_stride",
+    # the torus generalisation (a field, not a scalar series)
+    "TorusSpectrum",
+    "alias_axis",
+    "floor_noncausal",
+    "floor_halfspace",
+    "floor_orthant",
+    "ladder",
 ]
 __version__ = "0.2.0"

@@ -226,9 +226,12 @@ spectral_floor/
   psd.py       Welch periodogram, one-sided -> two-sided expansion, analytic AR(1) PSD
   spectrum.py  the Spectrum type: parse an estimate, don't validate it
   floor.py     Kolmogorov-Szego, the aliasing identity, the design law, FloorResult
+  torus.py     the same object on T^d (a field, not a scalar series): TorusSpectrum,
+               per-axis fold, and the noncausal / halfspace / orthant ladder
 experiments/
   run_floor_experiment.py   the Week-1/Week-2 go/no-go: floor vs achieved error
-tests/       73 tests, all passing, checked against oracles
+  run_torus_experiment.py   what the torus sees that the circle cannot (numpy only)
+tests/       116 tests, all passing, checked against oracles
 docs/        the maths, the explainer, the reading list, the strategy
   figures/spectral-floor.png   the one-image thesis (regenerate: scripts/make_figure.py)
 scripts/     diagnostics + the figure generator
@@ -260,6 +263,7 @@ architecture and the invariants at each boundary.
 | File | What it is |
 |---|---|
 | `SYSTEM-DESIGN.md` | The architecture: layers, data flow, invariants, why a bootstrap |
+| `TORUS.md` | Why the spectrum is an object on `T^d`, not `S^1`: the three floors, the measured gaps |
 | `api.md` | The full API surface, with a worked example |
 | `research-plan-sampling-rate.md` | The research plan: is this paper-shaped, and where is the gap? |
 | `reading-list-option-a.md` | Annotated reading list for the programme. |
@@ -286,6 +290,15 @@ architecture and the invariants at each boundary.
       — the floor matches what a real linear predictor achieves, to within ~2%. At stride 4 and 8
       it stays a valid lower bound (`gap ≥ 1.0` in all 20 seed×stride cases) but is conservative
       (`1.57 ± 0.47` and `1.80 ± 0.49`). Reproduce with `experiments/run_atari_floor.py`.
+      **Scope note:** this is the floor of the `motion` scalar (`mean|dframe|`), not of the
+      field the model sees. On a video-like field the scalar hides the hardest spatial
+      direction (by 61x in the alternating slow/white test) and the causal torus floor can sit
+      2.4x above the circle bound. `docs/TORUS.md` spells out where the circle stops being the
+      right shape. The Week-1 numbers are correct for the object they measure.
+- [x] **The torus:** a `TorusSpectrum`, a per-axis fold, and the floor ladder. The old
+      `exp(<log S>)` formula stays a valid lower bound; the causal (orthant) floor sits
+      **2.4x** above it on a field with two counter-propagating components, and the
+      `mean|dframe|` scalar hides the hardest spatial line by **61x**. See `docs/TORUS.md`.
 - [ ] **Week 2:** train a small world model at two strides. Measure the gap. **Go/no-go.**
 - [ ] **Week 3+:** 3 environments, paired tests, interval estimates, write-up
 
